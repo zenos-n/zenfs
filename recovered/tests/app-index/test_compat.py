@@ -12,6 +12,56 @@ TOKEN = "a" * 64
 
 
 class CompatibilityTests(unittest.TestCase):
+    @unittest.skipUnless(os.environ.get("ZENFS_TEST_BWRAP"), "requires bubblewrap")
+    def test_developer_tools_keep_cwd_and_public_files_but_contain_child_dotfiles(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            home = Path(directory) / "home"
+            (home / ".private").mkdir(parents=True)
+            project = home / "Projects" / "nested project"
+            project.mkdir(parents=True)
+            (home / "Games").mkdir()
+            (home / "notes.txt").write_text("public file")
+            (home / "Linked Games").symlink_to(home / "Games", target_is_directory=True)
+            (home / ".host-only").write_text("not shared")
+            child = (
+                "from pathlib import Path; import os; "
+                "p=Path.home(); assert Path.cwd()==p/'Projects/nested project'; "
+                "assert (p/'notes.txt').read_text()=='public file'; "
+                "assert not (p/'.host-only').exists(); "
+                "(p/'Games/new save').write_text('saved'); "
+                "assert (p/'Linked Games/new save').read_text()=='saved'; "
+                "(p/'.supabase').mkdir(); (p/'.supabase/telemetry.json').write_text('contained'); "
+                "(p/'.private/shared-state').write_text('shared'); "
+                "assert os.environ['ZENOS_SYNTHETIC_HOME']"
+            )
+            for token in sorted(compat.PUBLIC_HOME_TOKENS):
+                settings = compat.default_settings(token)
+                self.assertEqual(["*"], settings["sharedDirectories"])
+                command = compat.sandbox_command(
+                    home, token,
+                    [sys.executable, "-c", "import subprocess,sys; subprocess.run([sys.executable,'-c',sys.argv[1]],check=True)", child],
+                    settings, runtime_directory=Path(directory),
+                    bwrap=os.environ["ZENFS_TEST_BWRAP"], working_directory=project,
+                )
+                subprocess.run(command, check=True, timeout=10)
+                self.assertFalse((home / ".supabase").exists())
+                self.assertEqual("contained", (compat.app_state(home, token) / "home/.supabase/telemetry.json").read_text())
+                self.assertEqual("shared", (home / ".private/shared-state").read_text())
+                self.assertEqual("saved", (home / "Games/new save").read_text())
+                if token == compat.CODEX_DESKTOP_TOKEN:
+                    attachment = home / ".private/Packages/codex/attachments/image.png"
+                    attachment.write_bytes(b"attachment")
+                    check = compat.sandbox_command(
+                        home, token, [sys.executable, "-c", "from pathlib import Path; assert (Path.home()/'.codex-attachments/image.png').read_bytes()==b'attachment'"],
+                        settings, runtime_directory=Path(directory), bwrap=os.environ["ZENFS_TEST_BWRAP"], working_directory=project,
+                    )
+                    subprocess.run(check, check=True, timeout=10)
+
+    def test_wildcard_cannot_be_mixed_with_named_shares(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            with self.assertRaises(ValueError):
+                compat.configure(Path(directory), TOKEN, shared_directories=["*", "Projects"])
+
     def test_steam_uses_a_private_home_with_public_folders(self) -> None:
         settings = compat.default_settings(compat.STEAM_TOKEN)
         self.assertTrue(settings["syntheticHome"])

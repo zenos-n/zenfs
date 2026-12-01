@@ -278,6 +278,22 @@ class LayoutTests(unittest.TestCase):
         self.assertFalse((self.home / ".codex-attachments").exists())
         self.assertFalse(token.exists())
 
+    def test_mat_and_supabase_state_migrate_to_their_wrapper_homes(self):
+        profiles = {
+            ".eclipse-mat": "e185e5652b575980be354ead937df380b8877bf77739a91240095b830fa741f6",
+            ".supabase": "598bad210dd0a91396eeef100ae8dc3c85406bb67003a285b691562004dcb4f2",
+        }
+        for name in profiles:
+            source = self.home / name
+            source.mkdir(parents=True)
+            (source / "state").write_bytes(name.encode())
+        initialize_home(self.home)
+        initialize_home(self.home)
+        for name, token in profiles.items():
+            target = self.home / ".private/State/zenos/apps" / token / "home" / name / "state"
+            self.assertEqual(name.encode(), target.read_bytes())
+            self.assertFalse((self.home / name).exists())
+
     def test_emulator_token_collision_preserves_both_tokens(self):
         old = self.home / ".emulator_console_auth_token"
         old.parent.mkdir(parents=True)

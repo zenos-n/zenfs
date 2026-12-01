@@ -20,7 +20,7 @@ let
 in
 stdenvNoCC.mkDerivation {
   pname = "zenfs";
-  version = "2.1.0";
+  version = "2.1.1";
   src = lib.cleanSource ./.;
   nativeBuildInputs = [ makeWrapper ];
   dontBuild = true;

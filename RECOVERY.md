@@ -155,6 +155,24 @@ New JVMs must inherit the session environment; a build that clears that variable
 must supply the same property explicitly. The JVM prints its standard
 “Picked up JAVA_TOOL_OPTIONS” diagnostic.
 
+## Codex and Memory Analyzer private homes
+
+Codex CLI and desktop use the same persistent `zen-compat` home, identified by
+the `chatgpt.desktop` token. Eclipse MAT has its own profile. These defaults use
+`sharedDirectories = [ "*" ]`: existing non-hidden home files/folders remain
+writable at their usual paths, and the invocation's working directory is kept.
+New root entries are private to the application; existing visible directories
+still receive new projects, downloads and saves normally. The real `.private`
+is shared, and Codex's legacy `.codex-attachments` path binds to
+`.private/Packages/codex/attachments` so old and current attachment paths agree.
+Child processes inherit the mount namespace, including one-off downloaded tools.
+`ZENOS_SYNTHETIC_HOME` identifies its backing directory for agent diagnostics.
+This is home-layout compatibility, not a security sandbox: other filesystem,
+device, desktop and network access is unchanged. Raw host launches bypass it;
+already-running applications/daemons need an explicitly authorized restart.
+Known MAT and Supabase root directories migrate without overwriting existing
+data. Package aliases and absolute desktop Exec paths must use the wrapper.
+
 ## Browser access to project files
 
 Gnosis's synthetic home shares `Projects` as well as the standard public folders.

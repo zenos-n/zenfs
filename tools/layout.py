@@ -157,6 +157,8 @@ def initialize_home(home: Path, strict: bool = True) -> None:
         (".mozilla", "Config/mozilla"), (".bash_history", "State/shell/bash_history"),
         (".codex", "Packages/codex"), (".npm", "Live/npm"),
         (".codex-attachments", "Packages/codex/attachments"),
+        (".supabase", "State/zenos/apps/598bad210dd0a91396eeef100ae8dc3c85406bb67003a285b691562004dcb4f2/home/.supabase"),
+        (".eclipse-mat", "State/zenos/apps/e185e5652b575980be354ead937df380b8877bf77739a91240095b830fa741f6/home/.eclipse-mat"),
         (".emulator_console_auth_token", "Packages/android-tools/.emulator_console_auth_token"),
         (".android", "Config/android"), (".gradle", "Packages/gradle"),
         (".nv", "Packages/gpu-screen-recorder/.nv"),

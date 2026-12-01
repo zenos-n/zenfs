@@ -20,6 +20,9 @@ SETTINGS_SCHEMA = 1
 SEAHORSE_TOKEN = app_token("nix-config", "org.gnome.seahorse.Application.desktop")
 GNOSIS_TOKEN = app_token("nix-config", "com.neg-zero.Gnosis.desktop")
 STEAM_TOKEN = app_token("nix-config", "steam.desktop")
+CODEX_DESKTOP_TOKEN = app_token("nix-config", "chatgpt.desktop")
+MAT_TOKEN = app_token("nix-config", "eclipse-mat.desktop")
+PUBLIC_HOME_TOKENS = {CODEX_DESKTOP_TOKEN, MAT_TOKEN}
 PUBLIC_DIRECTORIES = frozenset(
     {
         "Desktop",
@@ -42,11 +45,15 @@ def app_state(home: Path, token: str) -> Path:
 
 
 def default_settings(token: str | None = None) -> dict[str, object]:
+    shared = []
+    if token in PUBLIC_HOME_TOKENS:
+        shared = ["*"]
+    elif token in {GNOSIS_TOKEN, STEAM_TOKEN}:
+        shared = sorted(SHAREABLE_DIRECTORIES if token == GNOSIS_TOKEN else PUBLIC_DIRECTORIES)
     return {
         "schema": SETTINGS_SCHEMA,
-        "syntheticHome": token in {SEAHORSE_TOKEN, GNOSIS_TOKEN, STEAM_TOKEN},
-        "sharedDirectories": sorted(SHAREABLE_DIRECTORIES if token == GNOSIS_TOKEN else PUBLIC_DIRECTORIES)
-        if token in {GNOSIS_TOKEN, STEAM_TOKEN} else [],
+        "syntheticHome": token in {SEAHORSE_TOKEN, GNOSIS_TOKEN, STEAM_TOKEN} | PUBLIC_HOME_TOKENS,
+        "sharedDirectories": shared,
     }
 
 
@@ -59,8 +66,9 @@ def _validate_settings(value: object) -> dict[str, object]:
         raise ValueError("syntheticHome must be a boolean")
     if (
         not isinstance(shared, list)
-        or not all(isinstance(name, str) and name in SHAREABLE_DIRECTORIES for name in shared)
+        or not all(isinstance(name, str) and name in SHAREABLE_DIRECTORIES | {"*"} for name in shared)
         or len(shared) != len(set(shared))
+        or ("*" in shared and len(shared) != 1)
     ):
         raise ValueError("sharedDirectories contains an invalid directory")
     return {
@@ -137,6 +145,7 @@ def sandbox_command(
     *,
     runtime_directory: Path,
     bwrap: str = "bwrap",
+    working_directory: Path | None = None,
 ) -> list[str]:
     settings = _validate_settings(settings)
     if not settings["syntheticHome"]:
@@ -174,24 +183,42 @@ def sandbox_command(
         _private_directory(ssh)
         arguments.extend(["--bind", str(ssh), str(home / ".ssh")])
 
-    for name in settings["sharedDirectories"]:
+    if token == CODEX_DESKTOP_TOKEN:
+        attachments = private / "Packages/codex/attachments"
+        _private_directory(attachments)
+        arguments.extend(["--bind", str(attachments), str(home / ".codex-attachments")])
+
+    public_home = settings["sharedDirectories"] == ["*"]
+    names = sorted(entry.name for entry in home.iterdir() if not entry.name.startswith(".")) if public_home else settings["sharedDirectories"]
+    for name in names:
         source = home / name
-        if not source.is_dir() or source.is_symlink():
+        if not public_home and (not source.is_dir() or source.is_symlink()):
             continue
         destination = synthetic_home / name
-        _private_directory(destination)
+        if source.is_dir():
+            _private_directory(destination)
+        elif public_home and source.is_file():
+            if not destination.exists():
+                destination.touch(mode=0o600)
+            if destination.is_symlink() or not destination.is_file():
+                raise ValueError(f"compatibility path is not a regular file: {destination}")
+        else:
+            continue
         arguments.extend(["--bind", str(source), str(home / name)])
 
     arguments.extend(
         [
             "--chdir",
-            str(home),
+            str(working_directory if public_home and working_directory is not None else home),
             "--setenv",
             "HOME",
             str(home),
             "--setenv",
             "ZENOS_APP_TOKEN",
             token,
+            "--setenv",
+            "ZENOS_SYNTHETIC_HOME",
+            str(synthetic_home),
             "--",
             *command,
         ]
@@ -222,6 +249,7 @@ def execute(
         settings,
         runtime_directory=Path(runtime),
         bwrap=bwrap,
+        working_directory=Path.cwd(),
     )
     os.execvp(arguments[0], arguments)
 
@@ -240,7 +268,7 @@ def main() -> int:
     configure_parser.set_defaults(synthetic_home=None)
     sharing = configure_parser.add_mutually_exclusive_group()
     sharing.add_argument(
-        "--share", action="append", choices=sorted(SHAREABLE_DIRECTORIES)
+        "--share", action="append", choices=sorted(SHAREABLE_DIRECTORIES | {"*"})
     )
     sharing.add_argument("--clear-shares", action="store_true")
     run = commands.add_parser("run")
