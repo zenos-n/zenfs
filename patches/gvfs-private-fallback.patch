@@ -1,0 +1,39 @@
+--- a/daemon/main.c
++++ b/daemon/main.c
+@@ -80,12 +80,12 @@
+       
+       /* Use the old .gvfs location as fallback, not .cache/gvfs */
+       if (g_strcmp0 (g_get_user_runtime_dir(), g_get_user_cache_dir ()) == 0)
+-        fuse_path = g_build_filename (g_get_home_dir(), ".gvfs", NULL);
++        fuse_path = g_build_filename (g_get_home_dir(), ".private", "Mount", "gvfs", NULL);
+       else
+         fuse_path = g_build_filename (g_get_user_runtime_dir (), "gvfs", NULL);
+       
+       if (!g_file_test (fuse_path, G_FILE_TEST_EXISTS))
+-        g_mkdir (fuse_path, 0700);
++        g_mkdir_with_parents (fuse_path, 0700);
+       
+       /* The -f (foreground) option prevent libfuse to call daemon(). */
+       /* First, this is not required as g_spawn_async() already       */
+--- a/daemon/mount.c
++++ b/daemon/mount.c
+@@ -740,7 +740,7 @@
+         {
+           /* Use the old .gvfs location as fallback, not .cache/gvfs */
+           if (g_strcmp0 (g_get_user_runtime_dir(), g_get_user_cache_dir ()) == 0)
+-            mount->fuse_mountpoint = g_build_filename (g_get_home_dir(), ".gvfs", mount->stable_name, NULL);
++            mount->fuse_mountpoint = g_build_filename (g_get_home_dir(), ".private", "Mount", "gvfs", mount->stable_name, NULL);
+           else
+             mount->fuse_mountpoint = g_build_filename (g_get_user_runtime_dir(), "gvfs", mount->stable_name, NULL);
+         }
+--- a/client/gdaemonvfs.c
++++ b/client/gdaemonvfs.c
+@@ -309,7 +309,7 @@
+ 
+   /* Use the old .gvfs location as fallback, not .cache/gvfs */
+   if (g_strcmp0 (g_get_user_runtime_dir(), g_get_user_cache_dir ()) == 0)
+-    file = g_build_filename (g_get_home_dir(), ".gvfs", NULL);
++    file = g_build_filename (g_get_home_dir(), ".private", "Mount", "gvfs", NULL);
+   else
+     file = g_build_filename (g_get_user_runtime_dir(), "gvfs", NULL);
+   vfs->fuse_root = g_vfs_get_file_for_path (vfs->wrapped_vfs, file);

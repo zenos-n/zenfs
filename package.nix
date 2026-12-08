@@ -20,7 +20,7 @@ let
 in
 stdenvNoCC.mkDerivation {
   pname = "zenfs";
-  version = "2.1.1";
+  version = "2.1.2";
   src = lib.cleanSource ./.;
   nativeBuildInputs = [ makeWrapper ];
   dontBuild = true;
@@ -74,6 +74,7 @@ stdenvNoCC.mkDerivation {
   '';
   # Runtime acceptance is invoked explicitly inside a ZenOS VM, never at build time.
   passthru.testCommand = "libexec/zenfs/run-tests";
+  passthru.gvfsPrivateFallbackPatch = ./patches/gvfs-private-fallback.patch;
   passthru.flatpakPrivateDataPatch = ./patches/flatpak-private-app-data.patch;
   meta = {
     description = "ZenFS core tools, safe hierarchy initialization, and scoped application integration";

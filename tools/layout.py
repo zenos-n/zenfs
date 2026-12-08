@@ -151,6 +151,7 @@ def initialize_home(home: Path, strict: bool = True) -> None:
         directory(private / name)
     migrations = [
         (".config", "Config"), (".cache", "Live"),
+        (".java", "Packages/java/.java"), (".gvfs", "Mount/gvfs"),
         (".local/lib", "Packages/lib"), (".local/share", "Packages"),
         (".local/state", "State"), (".local", "Local"),
         (".gnupg", "Config/gnupg"), (".ssh", "Config/ssh"),
@@ -173,6 +174,9 @@ def initialize_home(home: Path, strict: bool = True) -> None:
     deferred = set()
     for old, new in migrations:
         source, target = home / old, private / new
+        if old == ".gvfs" and os.path.ismount(source):
+            deferred.add(old)
+            continue
         if old == ".var/app":
             if not strict:
                 continue
@@ -207,7 +211,20 @@ def initialize_home(home: Path, strict: bool = True) -> None:
             else:
                 raise ZenFSError(f"unexpected compatibility symlink: {source}")
         else:
-            merge(source, target, allow_identical_files=old == ".cache")
+            try:
+                merge(source, target, allow_identical_files=old == ".cache")
+            except ZenFSError:
+                # Cache indices differ naturally between writers. Keep both trees
+                # instead of blocking every later migration on a disposable cache.
+                if old != ".cache" or not source.is_dir() or any(
+                    entry.is_symlink() or not (entry.is_file() or entry.is_dir())
+                    for entry in source.rglob("*")
+                ):
+                    raise
+                import uuid
+                archive = private / "Legacy/cache" / uuid.uuid4().hex
+                directory(archive.parent)
+                rename_noreplace(source, archive)
         if old == ".codex":
             relocate_codex_transcripts(source, target)
         if not strict and "/" not in old and old not in {".bash_history", ".zsh_history", ".python_history", ".lesshst"}:

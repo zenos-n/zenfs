@@ -86,10 +86,16 @@ class LayoutTests(unittest.TestCase):
         new.mkdir(parents=True)
         (old / "shader").write_bytes(b"old")
         (new / "shader").write_bytes(b"new")
-        with self.assertRaisesRegex(ZenFSError, "collision"):
-            initialize_home(self.home)
-        self.assertEqual(b"old", (old / "shader").read_bytes())
+        (self.home / '.supabase').mkdir()
+        (self.home / '.supabase/telemetry.json').write_text('state')
+        initialize_home(self.home)
+        initialize_home(self.home)
+        self.assertFalse(old.exists())
+        archives = list((self.home / '.private/Legacy/cache').iterdir())
+        self.assertEqual(1, len(archives))
+        self.assertEqual(b"old", (archives[0] / "shader").read_bytes())
         self.assertEqual(b"new", (new / "shader").read_bytes())
+        self.assertFalse((self.home / '.supabase').exists())
 
     def test_cache_symlink_collision_is_not_deduplicated(self):
         old = self.home / ".cache"
@@ -255,6 +261,7 @@ class LayoutTests(unittest.TestCase):
             self.assertNotIn("/old", env["GRADLE_OPTS"])
             self.assertIn(str(self.home / ".private/Packages/maven/.m2/repository"), env["GRADLE_OPTS"])
             self.assertIn(str(self.home / ".private/Packages/maven/.m2/repository"), env["JAVA_TOOL_OPTIONS"])
+            self.assertIn("-Duser.home=" + str(self.home / ".private/Packages/java"), env["JAVA_TOOL_OPTIONS"])
             self.assertEqual(env["GRADLE_USER_HOME"], str(self.home / ".private/Packages/gradle"))
             self.assertEqual(env["ANDROID_USER_HOME"], str(self.home / ".private/Config/android"))
             self.assertEqual(env["ANDROID_PREFS_ROOT"], env["ANDROID_USER_HOME"])

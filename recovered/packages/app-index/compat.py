@@ -161,6 +161,9 @@ def sandbox_command(
     synthetic_home = state / "home"
     _private_directory(synthetic_home)
     _private_directory(synthetic_home / ".private")
+    _private_directory(synthetic_home / ".realhome")
+    # Nested launchers inherit the original diagnostic view when available.
+    real_home = home / ".realhome" if os.environ.get("ZENOS_REAL_HOME") == str(home / ".realhome") else home
 
     arguments = [
         bwrap,
@@ -177,6 +180,8 @@ def sandbox_command(
         str(private),
         str(home / ".private"),
     ]
+
+    arguments.extend(["--ro-bind", str(real_home), str(home / ".realhome")])
 
     if token == SEAHORSE_TOKEN:
         ssh = private / "Config/ssh"
@@ -216,6 +221,9 @@ def sandbox_command(
             "--setenv",
             "ZENOS_APP_TOKEN",
             token,
+            "--setenv",
+            "ZENOS_REAL_HOME",
+            str(home / ".realhome"),
             "--setenv",
             "ZENOS_SYNTHETIC_HOME",
             str(synthetic_home),

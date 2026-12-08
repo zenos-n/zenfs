@@ -13,6 +13,55 @@ TOKEN = "a" * 64
 
 class CompatibilityTests(unittest.TestCase):
     @unittest.skipUnless(os.environ.get("ZENFS_TEST_BWRAP"), "requires bubblewrap")
+    def test_realhome_view_is_read_only_and_not_created_on_host(self):
+        with tempfile.TemporaryDirectory() as directory:
+            home = Path(directory) / "home"
+            (home / ".private").mkdir(parents=True)
+            (home / ".rogue").write_text("visible")
+            child = """
+from pathlib import Path
+import errno, os
+p = Path.home()
+assert (p/'.realhome/.rogue').read_text() == 'visible'
+for target in [p/'.realhome/.rogue', p/'.realhome/.new', p/'.realhome/.private/new']:
+    try:
+        target.write_text('must fail')
+    except OSError as e:
+        assert e.errno in (errno.EROFS, errno.EACCES), e
+    else:
+        raise AssertionError('Writable real-home view: '+str(target))
+(p/'.new-contained').write_text('contained')
+assert os.environ['ZENOS_REAL_HOME'] == str(p/'.realhome')
+"""
+            command = compat.sandbox_command(home, compat.CODEX_DESKTOP_TOKEN,
+                [sys.executable, "-c", child], compat.default_settings(compat.CODEX_DESKTOP_TOKEN),
+                runtime_directory=Path(directory), bwrap=os.environ["ZENFS_TEST_BWRAP"])
+            subprocess.run(command, check=True, timeout=10)
+            self.assertFalse((home / '.realhome').exists())
+            self.assertFalse((home / '.new-contained').exists())
+            self.assertEqual('visible', (home / '.rogue').read_text())
+
+    @unittest.skipUnless(os.environ.get("ZENFS_TEST_BWRAP"), "requires bubblewrap")
+    def test_nested_realhome_keeps_original_view(self):
+        with tempfile.TemporaryDirectory() as directory:
+            home = Path(directory) / 'home'
+            (home / '.private').mkdir(parents=True)
+            (home / '.original').write_text('host')
+            child = """
+import compat, os, subprocess, sys
+from pathlib import Path
+p=Path.home()
+command=compat.sandbox_command(p, compat.MAT_TOKEN, [sys.executable,'-c',
+    "from pathlib import Path; p=Path.home(); assert (p/'.realhome/.original').read_text()=='host'"],
+    compat.default_settings(compat.MAT_TOKEN), runtime_directory=Path('/tmp'), bwrap=os.environ['ZENFS_TEST_BWRAP'])
+subprocess.run(command,check=True)
+"""
+            command=compat.sandbox_command(home, compat.CODEX_DESKTOP_TOKEN,
+                [sys.executable,'-c',child], compat.default_settings(compat.CODEX_DESKTOP_TOKEN),
+                runtime_directory=Path(directory), bwrap=os.environ['ZENFS_TEST_BWRAP'])
+            subprocess.run(command,check=True,timeout=10)
+
+    @unittest.skipUnless(os.environ.get("ZENFS_TEST_BWRAP"), "requires bubblewrap")
     def test_developer_tools_keep_cwd_and_public_files_but_contain_child_dotfiles(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             home = Path(directory) / "home"
@@ -27,7 +76,7 @@ class CompatibilityTests(unittest.TestCase):
                 "from pathlib import Path; import os; "
                 "p=Path.home(); assert Path.cwd()==p/'Projects/nested project'; "
                 "assert (p/'notes.txt').read_text()=='public file'; "
-                "assert not (p/'.host-only').exists(); "
+                "assert not (p/'.host-only').exists(); assert (p/'.realhome/.host-only').read_text()=='not shared'; "
                 "(p/'Games/new save').write_text('saved'); "
                 "assert (p/'Linked Games/new save').read_text()=='saved'; "
                 "(p/'.supabase').mkdir(); (p/'.supabase/telemetry.json').write_text('contained'); "
@@ -87,7 +136,7 @@ class CompatibilityTests(unittest.TestCase):
                 "from pathlib import Path; p=Path.home(); "
                 "assert (p/'Projects/demo/index ł #1.html').read_text() == 'local HTML'; "
                 "assert (p/'Projects/demo/style.css').read_text() == 'relative asset'; "
-                "assert not (p/'.host-only').exists(); "
+                "assert not (p/'.host-only').exists(); assert (p/'.realhome/.host-only').read_text()=='hidden'; "
                 "(p/'.browser-cache').write_text('private')"
             )
             command = compat.sandbox_command(
