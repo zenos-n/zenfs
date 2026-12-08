@@ -3,6 +3,8 @@ import os
 from pathlib import Path
 import tempfile
 import sqlite3
+import subprocess
+import sys
 import unittest
 from unittest.mock import patch
 
@@ -96,6 +98,49 @@ class LayoutTests(unittest.TestCase):
         self.assertEqual(b"old", (archives[0] / "shader").read_bytes())
         self.assertEqual(b"new", (new / "shader").read_bytes())
         self.assertFalse((self.home / '.supabase').exists())
+
+    def test_supabase_collision_archives_legacy_and_continues(self):
+        token = "598bad210dd0a91396eeef100ae8dc3c85406bb67003a285b691562004dcb4f2"
+        old = self.home / ".supabase"
+        current = self.home / ".private/State/zenos/apps" / token / "home/.supabase"
+        old.mkdir(parents=True)
+        current.mkdir(parents=True)
+        (old / "telemetry.json").write_text("legacy")
+        (current / "telemetry.json").write_text("canonical")
+        (self.home / ".python_history").write_text("history fixture")
+        initialize_home(self.home)
+        initialize_home(self.home)
+        self.assertFalse(old.exists())
+        self.assertEqual("canonical", (current / "telemetry.json").read_text())
+        archives = list((self.home / ".private/Legacy/supabase").iterdir())
+        self.assertEqual(1, len(archives))
+        self.assertEqual("legacy", (archives[0] / "telemetry.json").read_text())
+        self.assertEqual("history fixture", (self.home / ".private/State/python/history").read_text())
+
+    @unittest.skipUnless(os.environ.get("ZENFS_TEST_BWRAP"), "requires bubblewrap")
+    def test_same_filesystem_gvfs_bind_mount_is_deferred(self):
+        home = self.root / "home with space"
+        (home / ".private").mkdir(parents=True)
+        (home / ".gvfs").mkdir()
+        source = self.root / "remote mount"
+        source.mkdir()
+        (source / "keep").write_text("remote fixture")
+        script = """
+from pathlib import Path
+import layout, os
+home = Path.home()
+assert not os.path.ismount(home / '.gvfs')
+layout.initialize_home(home)
+assert (home / '.gvfs/keep').read_text() == 'remote fixture'
+assert not (home / '.private/Mount/gvfs/keep').exists()
+"""
+        env = os.environ.copy()
+        env["HOME"] = str(home)
+        env["PYTHONDONTWRITEBYTECODE"] = "1"
+        subprocess.run([os.environ["ZENFS_TEST_BWRAP"], "--bind", "/", "/",
+                        "--bind", str(source), str(home / ".gvfs"), "--",
+                        sys.executable, "-c", script], env=env, check=True, timeout=10)
+        self.assertEqual("remote fixture", (source / "keep").read_text())
 
     def test_cache_symlink_collision_is_not_deduplicated(self):
         old = self.home / ".cache"

@@ -142,6 +142,23 @@ def flatpak_apps_running(home: Path) -> bool:
     return False
 
 
+def mounted(path: Path) -> bool:
+    if os.path.ismount(path):
+        return True
+    # stat-based ismount() misses same-filesystem bind mounts.
+    try:
+        mountinfo = Path("/proc/self/mountinfo").read_text()
+    except OSError as error:
+        raise ZenFSError(f"cannot inspect mountpoints: {error}") from error
+    for line in mountinfo.splitlines():
+        point = line.split()[4]
+        for escaped, value in ((r"\040", " "), (r"\011", "\t"), (r"\012", "\n"), (r"\134", "\\")):
+            point = point.replace(escaped, value)
+        if point == str(path):
+            return True
+    return False
+
+
 def initialize_home(home: Path, strict: bool = True) -> None:
     home = Path(os.path.abspath(home))
     directory(home)
@@ -174,7 +191,7 @@ def initialize_home(home: Path, strict: bool = True) -> None:
     deferred = set()
     for old, new in migrations:
         source, target = home / old, private / new
-        if old == ".gvfs" and os.path.ismount(source):
+        if old == ".gvfs" and mounted(source):
             deferred.add(old)
             continue
         if old == ".var/app":
@@ -214,15 +231,15 @@ def initialize_home(home: Path, strict: bool = True) -> None:
             try:
                 merge(source, target, allow_identical_files=old == ".cache")
             except ZenFSError:
-                # Cache indices differ naturally between writers. Keep both trees
-                # instead of blocking every later migration on a disposable cache.
-                if old != ".cache" or not source.is_dir() or any(
+                # Keep the canonical state and archive a colliding legacy writer
+                # instead of blocking every subsequent home migration.
+                if old not in {".cache", ".supabase"} or not source.is_dir() or any(
                     entry.is_symlink() or not (entry.is_file() or entry.is_dir())
                     for entry in source.rglob("*")
                 ):
                     raise
                 import uuid
-                archive = private / "Legacy/cache" / uuid.uuid4().hex
+                archive = private / "Legacy" / old.lstrip(".") / uuid.uuid4().hex
                 directory(archive.parent)
                 rename_noreplace(source, archive)
         if old == ".codex":
